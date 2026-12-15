@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>おもちかえリス / Squirrel Away</title>
+<meta name="description" content="何の役にも立たない、シマリスが木の実を持ち帰るだけのミニアプリ。タップ（またはスマホを振る）と森の地面に木の実が落ちてきて、巣穴のエゾシマリスが回収していきます。">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#1d1a14;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#st{position:absolute;top:0;overflow:hidden;background:#3a3a2a}
+#st img,#st video{position:absolute;display:block;pointer-events:none}
+#idle,.clip{left:0;top:0;width:100%;height:100%;object-fit:cover}
+#land{opacity:0;z-index:1000000}
+#fall{opacity:0;z-index:1000001;will-change:transform}
+#st.shk{animation:shk .12s linear infinite}
+@keyframes shk{0%{transform:translate(0,0)}25%{transform:translate(-3px,2px)}50%{transform:translate(3px,-2px)}75%{transform:translate(-2px,-2px)}100%{transform:translate(0,0)}}
+#cover{position:absolute;left:0;top:0;width:100%;height:100%;z-index:2000000;color:#fffaf0;text-align:center;font-family:"Hiragino Maru Gothic ProN","BIZ UDPGothic",system-ui,sans-serif;background:linear-gradient(to bottom,rgba(20,16,8,0) 0%,rgba(20,16,8,0) 72%,rgba(20,16,8,.42) 100%);transition:opacity .7s ease;text-shadow:0 2px 8px rgba(0,0,0,.5)}
+#cover.off{opacity:0}
+#cover .logo{position:absolute;left:6%;width:88%;top:9%;height:auto;filter:drop-shadow(0 6px 10px rgba(0,0,0,.45))}
+#cover .hint{position:absolute;left:0;right:0;bottom:9%;font-size:.95em;opacity:.9}
+#cover .cr{position:absolute;left:0;right:0;bottom:3%;font-size:.72em;letter-spacing:.06em;opacity:.75}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="st">
+  <img id="idle" src="idle.jpg" alt="">
+  <img id="land" alt="">
+  <img id="fall" alt="">
+  <div id="cover">
+    <img class="logo" src="title.webp" alt="おもちかえリス Squirrel Away">
+    <div class="hint">タップしてみてね（スマホを振っても）</div>
+    <div class="cr">© masa_movie</div>
+  </div>
+</div>
+<script>
+{
+const st=document.getElementById('st'),idle=document.getElementById('idle'),land=document.getElementById('land'),fall=document.getElementById('fall');
+const R=(a,b)=>a+Math.random()*(b-a);
+/* 木の実の位置（絵の中の割合） land＝土ごとの切り抜き fall＝木の実だけ */
+const NUT={
+  k:{land:{x:.214631,y:.666537,w:.121463,h:.067158},fall:{x:.227053,y:.673137,w:.085576,h:.043478}},
+  d:{land:{x:.210490,y:.671972,w:.104900,h:.054736},fall:{x:.223602,y:.678571,w:.069703,h:.033385}}
+};
+/* パターン＝動画1本。tired:true は「短い間に何度も落とすと出やすい」パターン
+   noDrop:true は木の実が動画の中で落ちてくるパターン（落下アニメを出さず、すぐ動画を始める） */
+const CLIPS=[
+  {n:'ふつう',src:'futsuu_k.mp4',nut:'k',w:1},
+  {n:'慎重派',src:'shincho_k.mp4',nut:'k',w:1},
+  {n:'早業',src:'hayawaza_k.mp4',nut:'k',w:1},
+  {n:'フェイント',src:'feint_k.mp4',nut:'k',w:1},
+  {n:'横取り',src:'yokodori_k.mp4',nut:'k',w:1},
+  {n:'面倒くさそう',src:'mendou2_k.mp4',nut:'k',w:1,tired:true},
+  {n:'ほっぺ満杯',src:'hoppe_d.mp4',nut:'d',w:1},
+  {n:'フェイント→早業',src:'feinthaya_d.mp4',nut:'d',w:1},
+  {n:'じっと見る（レア）',src:'jitto_d.mp4',nut:'d',w:.4},
+  {n:'先回り',src:'sakimawari_d.mp4',nut:'d',w:1,noDrop:true}
+];
+/* 何度も落とした判定：TIRED_SEC秒の間にTIRED_N回以上落とすと、tiredのパターンがTIRED_X倍出やすくなる */
+const TIRED_SEC=60,TIRED_N=4,TIRED_X=5;
+let drops=[];
+for(const c of CLIPS){
+  const v=document.createElement('video');
+  v.src=c.src;v.preload='auto';v.playsInline=true;v.setAttribute('playsinline','');v.className='clip';
+  v.style.opacity='0';
+  st.insertBefore(v,land);c.v=v;
+}
+function place(el,p){el.style.left=p.x*100+'%';el.style.top=p.y*100+'%';el.style.width=p.w*100+'%';el.style.height=p.h*100+'%';}
+function layout(){
+  const H=innerHeight,W=H*9/16;
+  st.style.height=H+'px';st.style.width=W+'px';st.style.fontSize=(W/24)+'px';st.style.left=(innerWidth-W)/2+'px';
+}
+addEventListener('resize',layout);layout();
+
+/* 音量（スマホの音量50%で聞いて決めた）：曲は最大(-2dB)、動画の音は「もっと」(+16dB。最大+22dBはPCで大きすぎた)、スマホ向けに明るく、シマリスの間は曲を下げる
+   曲：bgm.mp3 は「最後1秒＋ループ本体156秒＋最初2秒」の並び。本体だけを繰り返す
+   音量はWeb Audioで下げる（iPhoneは動画やaudioの音量をプログラムで変えられないため） */
+const BGM_START=1,BGM_LEN=156.0001,DUCK_DB=-8;
+let actx=null,bgG=null,bgHP=null,bgPK=null,bgVol=-2,bgDuck=true,bgEq=true,ducked=false;
+let vG=null,vBoost=16;
+/* 動画の音を大きくする。「カリッ」のような一瞬の大きい音は、音割れしないようやわらかく抑える */
+const VH=8;
+function softCurve(){
+  const n=2048,c=new Float32Array(n),K=.7,R=.29;
+  for(let i=0;i<n;i++){const x=(i/(n-1)*2-1)*VH,a=Math.abs(x);c[i]=Math.sign(x)*(a<K?a:K+R*Math.tanh((a-K)/R));}
+  return c;
+}
+function routeVideos(){
+  try{
+    vG=actx.createGain();vG.gain.value=Math.pow(10,vBoost/20)/VH;
+    const sh=actx.createWaveShaper();sh.curve=softCurve();sh.oversample='2x';
+    vG.connect(sh);sh.connect(actx.destination);
+    for(const c of CLIPS)actx.createMediaElementSource(c.v).connect(vG);
+  }catch(e){}
+}
+const bgmData=fetch('bgm.mp3').then(r=>r.ok?r.arrayBuffer():null).catch(()=>null);
+const db=d=>Math.pow(10,d/20);
+function bgApply(tc){
+  if(!bgG)return;
+  /* スマホのスピーカーは低い音が出ないので、低すぎる音を削って、鳴らせる高さ（約1.2kHz）を持ち上げる */
+  bgHP.frequency.value=bgEq?220:20;bgPK.gain.value=bgEq?9:0;
+  const g=bgVol===null?0:db(bgVol+(bgDuck&&ducked?DUCK_DB:0)),t=actx.currentTime;
+  bgG.gain.cancelScheduledValues(t);bgG.gain.setTargetAtTime(g,t,tc);
+}
+function bgmStart(){
+  try{
+    const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+    actx=new AC();bgG=actx.createGain();bgG.gain.value=0;
+    bgHP=actx.createBiquadFilter();bgHP.type='highpass';bgHP.Q.value=.7;
+    bgPK=actx.createBiquadFilter();bgPK.type='peaking';bgPK.frequency.value=1200;bgPK.Q.value=.6;
+    bgHP.connect(bgPK);bgPK.connect(bgG);bgG.connect(actx.destination);
+    routeVideos();
+    if(actx.state==='suspended')actx.resume().catch(()=>{});
+    bgmData.then(ab=>ab&&new Promise((ok,ng)=>actx.decodeAudioData(ab,ok,ng))).then(buf=>{
+      if(!buf)return;
+      const s=actx.createBufferSource();s.buffer=buf;s.loop=true;s.loopStart=BGM_START;s.loopEnd=BGM_START+BGM_LEN;
+      s.connect(bgHP);s.start(0,BGM_START);bgApply(.8);
+    }).catch(()=>{});
+  }catch(e){}
+}
+document.addEventListener('visibilitychange',()=>{if(!actx)return;if(document.hidden)actx.suspend().catch(()=>{});else actx.resume().catch(()=>{});});
+
+let mode='cover',cur=null,unlocked=false,lastClip=null,shown=null,zc=1;
+function pick(){
+  const now=performance.now();
+  drops=drops.filter(t=>now-t<TIRED_SEC*1000);drops.push(now);
+  const tired=drops.length>=TIRED_N;
+  const wt=c=>c.tired&&tired?c.w*TIRED_X:c.w;
+  const tw=CLIPS.reduce((a,c)=>a+wt(c),0);let c=CLIPS[0];
+  for(let i=0;i<2;i++){let r=Math.random()*tw;for(c of CLIPS){r-=wt(c);if(r<=0)break;}if(c!==lastClip||CLIPS.length<2)break;}
+  return c;
+}
+function trigger(){
+  if(mode!=='idle')return;
+  mode='drop';
+  const c=pick();lastClip=c;cur=c;
+  if(c.noDrop){startClip();return;}
+  const N=NUT[c.nut];
+  land.src='land_'+c.nut+'.png';fall.src='fall_'+c.nut+'.png';
+  place(land,N.land);place(fall,N.fall);
+  land.style.transition='none';land.style.opacity='0';
+  fall.style.opacity='1';
+  const sh=st.clientHeight,startY=-(N.fall.y+N.fall.h)*sh-20;
+  const t0=performance.now();
+  function step(now){
+    const q=(now-t0)/1000;let y=0;
+    if(q<.5)y=startY*(1-(q/.5)**2);
+    else if(q<.75){const b=(q-.5)/.25;y=b<.55?-14*Math.sin(b/.55*Math.PI):-4*Math.sin((b-.55)/.45*Math.PI);}
+    fall.style.transform=`translateY(${y}px)`;
+    if(q<.75){requestAnimationFrame(step);return;}
+    fall.style.transform='none';
+    land.style.transition='opacity .15s';land.style.opacity='1';
+    setTimeout(()=>{fall.style.opacity='0';},160);
+    setTimeout(startClip,R(600,2000));
+  }
+  requestAnimationFrame(step);
+}
+function startClip(){
+  const v=cur.v;mode='clip';
+  ducked=true;bgApply(.25);
+  v.playbackRate=R(.92,1.08);
+  if(v!==shown){v.style.transition='none';v.style.opacity='0';v.style.zIndex=++zc;}
+  try{v.currentTime=0;}catch(e){}
+  v.onplaying=()=>{
+    v.onplaying=null;
+    if(v!==shown){
+      v.style.transition='opacity .2s linear';v.style.opacity='1';
+      const old=shown;shown=v;
+      setTimeout(()=>{if(old&&old!==shown){old.style.transition='none';old.style.opacity='0';}},230);
+    }
+    setTimeout(()=>{land.style.transition='opacity .12s';land.style.opacity='0';},230);
+  };
+  v.onended=()=>{mode='idle';cur=null;ducked=false;bgApply(.6);};
+  const p=v.play();
+  if(p&&p.catch)p.catch(()=>{v.muted=true;v.play().catch(()=>{});});
+}
+function flee(){
+  if(mode!=='clip'||!cur||cur.v.playbackRate>=3)return;
+  cur.v.playbackRate=3;
+  st.classList.add('shk');setTimeout(()=>st.classList.remove('shk'),350);
+}
+let motionAsked=false,primed=false;
+/* iPhoneの「振る」許可。断られたとき（キャンセル）は聞き直さない。タッチの扱いで失敗したときだけ次のタッチで再挑戦 */
+function askMotion(){
+  if(motionAsked)return;
+  try{
+    if(typeof DeviceMotionEvent!=='undefined'&&DeviceMotionEvent.requestPermission){
+      motionAsked=true;DeviceMotionEvent.requestPermission().catch(()=>{motionAsked=false;});
+    }
+  }catch(e){motionAsked=false;}
+}
+/* 全部の動画を無音で一瞬だけ再生して、あとで音つきで再生できる状態にする */
+function prime(){
+  if(primed)return;
+  for(const c of CLIPS){
+    const v=c.v;if(mode==='clip'&&cur&&cur.v===v)continue;
+    v.volume=0;const p=v.play();const done=()=>{v.volume=1;};
+    if(p&&p.then)p.then(()=>{primed=true;if(!(mode==='clip'&&cur&&cur.v===v)){v.pause();v.currentTime=0;}done();}).catch(done);
+    else{primed=true;done();}
+  }
+}
+function unlock(){
+  if(unlocked)return;unlocked=true;
+  bgmStart();askMotion();prime();
+}
+function kick(){
+  if(!unlocked||document.hidden)return;
+  if(actx&&actx.state!=='running')actx.resume().catch(()=>{});
+  askMotion();prime();
+}
+addEventListener('touchend',kick,{passive:true});addEventListener('click',kick);
+/* 表紙：タップすると文字だけ消えて、同じ森が残る。木の実は次のタップから */
+function closeCover(){
+  mode='opening';
+  const cv=document.getElementById('cover');cv.classList.add('off');
+  setTimeout(()=>{cv.remove();mode='idle';},750);
+}
+st.parentNode.addEventListener('pointerdown',()=>{
+  unlock();
+  if(mode==='cover'){closeCover();return;}
+  if(mode==='clip')flee();else if(mode==='idle')trigger();
+});
+/* 振る */
+let shaking=false,lastShake=0;
+addEventListener('devicemotion',e=>{
+  if(mode==='cover'||mode==='opening')return;
+  let m=0;const a=e.acceleration;
+  if(a&&a.x!=null)m=Math.hypot(a.x,a.y,a.z);
+  else{const g=e.accelerationIncludingGravity;if(!g||g.x==null)return;m=Math.abs(Math.hypot(g.x,g.y,g.z)-9.81);}
+  if(m>12){lastShake=performance.now();if(!shaking){shaking=true;st.classList.add('shk');if(mode==='clip')flee();}}
+});
+setInterval(()=>{if(shaking&&performance.now()-lastShake>380){shaking=false;st.classList.remove('shk');if(mode==='idle')trigger();}},60);
+}
+</script>
+</body>
+</html>
