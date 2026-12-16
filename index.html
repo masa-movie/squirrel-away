@@ -7,6 +7,7 @@
 <meta name="description" content="何の役にも立たない、シマリスが木の実を持ち帰るだけのミニアプリ。タップ（またはスマホを振る）と森の地面に木の実が落ちてきて、巣穴のエゾシマリスが回収していきます。">
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#1d1a14;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#bg{position:fixed;inset:-60px;background:url(idle.jpg) center/cover no-repeat;filter:blur(28px) brightness(.72);pointer-events:none}
 #st{position:absolute;top:0;overflow:hidden;background:#3a3a2a}
 #st img,#st video{position:absolute;display:block;pointer-events:none}
 #idle,.clip{left:0;top:0;width:100%;height:100%;object-fit:cover}
@@ -23,6 +24,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1d1a14;touch-action:m
 </style>
 </head>
 <body>
+<div id="bg"></div>
 <div id="st">
   <img id="idle" src="idle.jpg" alt="">
   <img id="land" alt="">
