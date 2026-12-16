@@ -157,6 +157,23 @@ function trigger(){
   }
   requestAnimationFrame(step);
 }
+/* 見張り役：動画が途中で止まったまま3秒進まなかったら（読み込みの失敗など）、その動画を閉じて最初の画面に戻す */
+let wd=null;
+function watch(v){
+  clearInterval(wd);let last=-1,still=0;
+  wd=setInterval(()=>{
+    if(mode!=='clip'||!cur||cur.v!==v){clearInterval(wd);return;}
+    if(document.hidden||v.ended)return;
+    if(Math.abs(v.currentTime-last)<.01){if(++still>=12)recover(v);}else{still=0;last=v.currentTime;}
+  },250);
+}
+function recover(v){
+  clearInterval(wd);v.onended=null;v.onplaying=null;
+  try{v.pause();}catch(e){}
+  v.style.transition='opacity .4s';v.style.opacity='0';if(shown===v)shown=null;
+  land.style.transition='opacity .2s';land.style.opacity='0';
+  mode='idle';cur=null;ducked=false;bgApply(.6);
+}
 function startClip(){
   const v=cur.v;mode='clip';
   ducked=true;bgApply(.25);
@@ -171,8 +188,10 @@ function startClip(){
       setTimeout(()=>{if(old&&old!==shown){old.style.transition='none';old.style.opacity='0';}},230);
     }
     setTimeout(()=>{land.style.transition='opacity .12s';land.style.opacity='0';},230);
+    watch(v);
   };
-  v.onended=()=>{mode='idle';cur=null;ducked=false;bgApply(.6);};
+  v.onerror=()=>{if(mode==='clip'&&cur&&cur.v===v)recover(v);};
+  v.onended=()=>{clearInterval(wd);mode='idle';cur=null;ducked=false;bgApply(.6);};
   const p=v.play();
   if(p&&p.catch)p.catch(()=>{v.muted=true;v.play().catch(()=>{});});
 }
