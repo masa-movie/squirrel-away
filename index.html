@@ -67,8 +67,10 @@ for(const c of CLIPS){
 }
 function place(el,p){el.style.left=p.x*100+'%';el.style.top=p.y*100+'%';el.style.width=p.w*100+'%';el.style.height=p.h*100+'%';}
 function layout(){
-  const H=innerHeight,W=H*9/16;
-  st.style.height=H+'px';st.style.width=W+'px';st.style.fontSize=(W/24)+'px';st.style.left=(innerWidth-W)/2+'px';
+  /* 絵全体（9:16）を画面に収める。縦長のスマホでは上下に、横長の画面では左右に暗い帯が出る */
+  const W=Math.min(innerWidth,innerHeight*9/16),H=W*16/9;
+  st.style.width=W+'px';st.style.height=H+'px';st.style.fontSize=(W/24)+'px';
+  st.style.left=(innerWidth-W)/2+'px';st.style.top=(innerHeight-H)/2+'px';
 }
 addEventListener('resize',layout);layout();
 
